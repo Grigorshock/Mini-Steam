@@ -1,30 +1,12 @@
 from fastapi import FastAPI, HTTPException
-from pydantic import BaseModel
+from fastapi import Depends
+from sqlalchemy.orm import Session
+from sqlalchemy import select
+from database import get_db
+from models.game import Game, GameResponse, GameUpdate
+
 
 app = FastAPI()
-
-
-class Game(BaseModel):
-    name: str
-    description: str
-    price: float
-    genre: str
-
-
-gamesid = {
-    1: Game(name="Counter-Strike 2",
-              description="Легендарный командный шутер с улучшенной графикой и физикой на движке Source 2",
-              price=0,
-              genre="FPS"),
-    2: Game(name="Ready or Not",
-              description="Тактический реалистичный шутер о спецоперациях полиции в городских условиях",
-              price=1799,
-              genre="Tactical Shooter"),
-    3: Game(name="Dota 2",
-              description="Культовая MOBA с глубокой стратегией, множеством героев и огромным киберспортивным сообществом",
-              price=0,
-              genre="MOBA"
-              )}
 
 
 @app.get("/")
@@ -32,34 +14,62 @@ def root():
     return {"message": "Hello World"}
 
 
-@app.get("/games", response_model=list[Game])
-def games():
-    return [
-        {
-            "name": "Counter-Strike 2",
-            "description": "Легендарный командный шутер с улучшенной графикой и физикой на движке Source 2",
-            "price": 0,
-            "genre": "FPS"
-        },
-        {
-            "name": "Ready or Not",
-            "description": "Тактический реалистичный шутер о спецоперациях полиции в городских условиях",
-            "price": 1799,
-            "genre": "Tactical Shooter"
-        },
-        {
-            "name": "Dota 2",
-            "description": "Культовая MOBA с глубокой стратегией, множеством героев и огромным киберспортивным сообществом",
-            "price": 0,
-            "genre": "MOBA"
-        }
-    ]
+@app.get("/games", response_model=list[GameResponse])
+def games(db: Session = Depends(get_db)):
+    result = db.scalars(select(Game))
+    return result.all()
 
 
 @app.get("/games/{game_id}")
-def games_id(game_id: int):
-    global gamesid
-    a = gamesid.get(game_id, "Error 404")
-    if a == "Error 404":
-        raise HTTPException(status_code=404)
-    return a
+def game(game_id: int, db: Session = Depends(get_db)):
+    result = db.scalars(select(Game).where(Game.id == game_id)).first()
+    if not result:
+        raise HTTPException(status_code=404, detail="Game not found")
+    return result
+
+
+@app.post("/games")
+def create_game(game: GameResponse, db: Session = Depends(get_db)):
+    try:
+        db_game = Game(**game.model_dump())
+        db.add(db_game)
+        db.commit()
+        db.refresh(db_game)
+        return db_game
+    except Exception:
+        db.rollback()
+        raise HTTPException(status_code=500, detail="Внутренняя ошибка сервера")
+
+
+
+@app.delete("/games/{game_id}")
+def delete_game(game_id: int, db: Session = Depends(get_db)):
+    result = db.scalars(select(Game).where(Game.id == game_id)).first()
+    if not result:
+        raise HTTPException(status_code=404, detail="Game not found")
+    db.delete(result)
+    db.commit()
+
+
+@app.put("/games/{game_id}")
+def put_game(game_id: int, changes: GameResponse, db: Session = Depends(get_db)):
+    result = db.scalars(select(Game).where(Game.id == game_id)).first()
+    if not result:
+        raise HTTPException(status_code=404, detail="Game not found")
+    for key, value in changes.model_dump().items():
+        setattr(result, key, value)
+    db.commit()
+    db.refresh(result)
+    return result
+
+
+@app.patch("/games/{game_id}")
+def patch_game(game_id: int, changes: GameUpdate, db: Session = Depends(get_db)):
+    result = db.scalars(select(Game).where(Game.id == game_id)).first()
+    if not result:
+        raise HTTPException(status_code=404, detail="Game not found")
+    for key, value in changes.model_dump(exclude_unset=True).items():
+        setattr(result, key, value)
+    db.commit()
+    db.refresh(result)
+    return result
