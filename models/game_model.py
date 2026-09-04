@@ -27,3 +27,4 @@ class GameUpdate(BaseModel):
     description: str | None = None
     price: float | None = None
     genre: str | None = None
+

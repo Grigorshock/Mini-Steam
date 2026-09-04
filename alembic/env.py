@@ -5,7 +5,8 @@ from sqlalchemy import pool
 from alembic import context
 
 from database import Base, engine
-from models.game import Game
+from models.game_model import Game
+from models.user_model import User
 
 # this is the Alembic Config object, which provides
 # access to the values within the .ini file in use.
